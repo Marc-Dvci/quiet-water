@@ -112,6 +112,8 @@ export async function shot(name: string): Promise<void> {
   await frames(3);
   l.clockSpeed = 0;
   await frames(3);
+  const pl = l.wordsPlace;
+  if (pl) print("[Dbg] " + name + " side=" + pl.side + " size=" + pl.size + " box=" + [pl.box.x0, pl.box.x1, pl.box.y0, pl.box.y1].map((x) => x.toFixed(3)).join(","));
   const e = l.overrideEye;
   print("[Shot] " + name + " " + [e.x, e.y, e.z, look.x.toFixed(1), look.y.toFixed(1), look.z.toFixed(1)].join(" "));
 }

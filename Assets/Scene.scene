@@ -1423,6 +1423,7 @@
   ScriptAsset: !<reference> a8ff748c-808a-4342-8f72-ff415f684734
   ScriptInputsDefault:
     useStandInPool: true
+    playSounds: true
     seed: true
     clockSpeed: true
     overrideHead: true
@@ -1445,6 +1446,7 @@
         - !<reference> 0a10c951-97fc-40f5-9d0c-45ebd3c18c9e
         - !<reference> 0b26ec36-d004-4b44-9420-671077e167c2
       waterLoop: !<reference.AudioTrackAsset> bd9abd21-2ab2-4e66-a5de-1d96c31a6614
+      playSounds: false
       seed: !<float> 0.000000
       clockSpeed: !<float> 1.000000
       overrideHead: false
@@ -2229,7 +2231,7 @@
     {}
   ScriptInputs:
     "":
-      run: "4-reveal,5-replay,6-watch-marks,7-summary"
+      run: "shot-watch,shot-summary,shot-menu,shot-quiet"
   ScriptTypes:
     "":
       {}

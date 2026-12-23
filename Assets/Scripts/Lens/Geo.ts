@@ -312,20 +312,23 @@ export class Geo {
   }
 
   /**
-   * Diagonal hatch over one rectangle of a grid frame (`origin`, unit `u` and `v` as in Pool): lines run where
-   * cu + cv is a multiple of `spacing`, so neighbouring cells join into one pattern. The lines stay inside
-   * [u0, u1] x [v0, v1] and leave the water visible between them.
+   * The mark on one cell of a grid frame (`origin`, unit `u` and `v` as in Pool): three thin diagonal lines, wholly
+   * `inset` inside [u0, u1] x [v0, v1], so neighbouring cells keep a gap and the water shows between the lines.
    */
-  hatch(origin: V3, u: V3, v: V3, up: V3, u0: number, u1: number, v0: number, v1: number, spacing: number, width: number, paint: Paint): Range {
+  cellMark(origin: V3, u: V3, v: V3, up: V3, u0: number, u1: number, v0: number, v1: number, inset: number, width: number, paint: Paint): Range {
     const from = this.count;
     const at = (cu: number, cv: number): V3 => add(origin, add(scale(u, cu), scale(v, cv)));
     const o = width / 2 / Math.SQRT2;
-    const kMin = Math.ceil((u0 + v0) / spacing);
-    const kMax = Math.floor((u1 + v1) / spacing);
-    for (let k = kMin; k <= kMax; k++) {
-      const s = k * spacing;
-      const t0 = Math.max(u0, s - v1) + o;
-      const t1 = Math.min(u1, s - v0) - o;
+    const a0 = u0 + inset;
+    const a1 = u1 - inset;
+    const b0 = v0 + inset;
+    const b1 = v1 - inset;
+    const mid = (a0 + a1 + b0 + b1) / 2;
+    const step = ((a1 - a0 + b1 - b0) / 2) * 0.5;
+    for (const k of [-1, 0, 1]) {
+      const s = mid + k * step; // the line cu + cv = s
+      const t0 = Math.max(a0, s - b1) + o;
+      const t1 = Math.min(a1, s - b0) - o;
       if (t1 - t0 < width) continue;
       this.quad(at(t0 + o, s - t0 + o), at(t1 + o, s - t1 + o), at(t1 - o, s - t1 - o), at(t0 - o, s - t0 - o), up, paint);
     }
@@ -460,29 +463,36 @@ export function waterSurface(g: Geo, corners: V3[], waterY: number, paint: Paint
   return g.polygon(corners.map((p) => v3(p.x, waterY, p.z)), v3(0, 1, 0), paint);
 }
 
-/** Slow lighter lines drifting across the water at time t (seconds). Rebuild a few times a second. */
-export function waterLines(g: Geo, corners: V3[], waterY: number, t: number, along: V3, lines = 9, paint: RGBA = hex("#FFFFFF", 0.28)): void {
+/** Slow glints drifting across the water at time t (seconds): a few thin, gently wavy lines that fade in and out along
+ * their length, so they never read as edges. Rebuild a few times a second. */
+export function waterLines(g: Geo, corners: V3[], waterY: number, t: number, along: V3, lines = 5, width = 1.3, paint: RGBA = hex("#E8FBFF", 0.3)): void {
   const dir = normalize(v3(along.x, 0, along.z));
   const across = v3(-dir.z, 0, dir.x);
   const c = centroid(corners);
   const us = corners.map((p) => dot(sub(p, c), dir));
   const vs = corners.map((p) => dot(sub(p, c), across));
-  const uMin = Math.min(...us) - 20;
-  const uMax = Math.max(...us) + 20;
+  const uMin = Math.min(...us);
+  const uMax = Math.max(...us);
   const vMin = Math.min(...vs);
   const span = Math.max(...vs) - vMin;
   const up = v3(0, 1, 0);
   for (let i = 0; i < lines; i++) {
-    const f = (i / lines + t * 0.012) % 1; // about 5 cm a second across a 4 m pool
-    const alpha = paint[3] * Math.sin(Math.PI * f) * (0.7 + 0.3 * Math.sin(i * 2.3));
+    const f = (i / lines + 0.07 * Math.sin(i * 5.1) + t * 0.01 + 1) % 1; // about 4 cm a second across a 4 m pool
+    const strong = paint[3] * Math.sin(Math.PI * f) * (0.75 + 0.25 * Math.sin(i * 2.3));
+    const glint = (p: V3): number => {
+      const u = dot(sub(p, c), dir);
+      const k = 0.5 + 0.5 * Math.sin(u * 0.011 + i * 2.4 + t * 0.12);
+      return strong * k * k;
+    };
+    const colour = (_n: V3, p: V3): RGBA => withAlpha(paint, glint(p));
     let run: V3[] = [];
     const flush = (): void => {
-      if (run.length > 1) g.ribbon(run, 3, up, withAlpha(paint, alpha));
+      if (run.length > 1) g.ribbon(run, width, up, colour);
       run = [];
     };
-    for (let u = uMin; u <= uMax; u += 20) {
-      const wobble = 7 * Math.sin(u * 0.025 + i * 1.7 + t * 0.6);
-      const p = add(c, add(scale(dir, u), scale(across, vMin + f * span + wobble)));
+    for (let u = uMin; u <= uMax; u += 12) {
+      const wave = 5 * Math.sin(u * 0.035 + i * 1.7 + t * 0.5) + 2.2 * Math.sin(u * 0.083 - i * 2.9 + t * 0.8);
+      const p = add(c, add(scale(dir, u), scale(across, vMin + f * span + wave)));
       const q = v3(p.x, waterY + 0.3, p.z);
       if (insideConvex(corners, q, 6)) run.push(q);
       else flush();

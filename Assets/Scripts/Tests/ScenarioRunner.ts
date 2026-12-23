@@ -23,8 +23,10 @@ export class ScenarioRunner extends BaseScriptComponent {
     const manager = DefaultScenarioManager.getInstance();
     const known = manager.listScenarioIds();
     const groups = this.run.split("|");
-    const mine = (groups.length > 1 && this.cameraX() > 500 ? groups[1] : groups[0]).trim();
+    const mine = (groups.length > 1 && this.cameraAt().x > 500 ? groups[1] : groups[0]).trim();
     const ids = mine === "all" ? known : mine.split(",").map((s) => s.trim());
+    const captures = ids.every((id) => id.startsWith("shot-"));
+    if (captures) this.keepLeafTextOff();
     let passed = 0;
     for (const id of ids) {
       const t0 = getTime();
@@ -36,30 +38,34 @@ export class ScenarioRunner extends BaseScriptComponent {
       } catch (e) {
         print("[Runner] FAIL " + id + took() + ": " + e);
       }
-      await sleep(400);
+      if (captures) await this.taken();
+      else await sleep(400);
     }
     print("[Runner] DONE " + passed + " of " + ids.length);
-    if (ids.every((id) => id.startsWith("shot-"))) {
-      // Captures: hide LEAF's own result line so the picture shows only the Lens.
-      await sleep(300);
-      this.hideLeafText();
-    }
   }
 
-  private hideLeafText(): void {
-    const visit = (o: SceneObject): void => {
-      const t = o.getComponent("Component.Text") as Text;
-      if (t && /PASSED|FAILED|\[\s*\d+\.\d+s\]/.test(t.text)) o.enabled = false;
-      for (let i = 0; i < o.getChildrenCount(); i++) visit(o.getChild(i));
-    };
-    for (let i = 0; i < global.scene.getRootObjectsCount(); i++) visit(global.scene.getRootObject(i));
+  /** Waits until the capture script has put the preview camera at the pose, taken the picture and lifted it away. */
+  private async taken(): Promise<void> {
+    for (const lifted of [false, true]) for (let k = 0; k < 150 && this.cameraAt().y > 5000 !== lifted; k++) await sleep(100);
   }
 
-  private cameraX(): number {
+  /** Captures show only the Lens: LEAF's own status line is drawn by a camera of its own, kept off from the first line. */
+  private keepLeafTextOff(): void {
+    this.createEvent("LateUpdateEvent").bind(() => {
+      for (let i = 0; i < global.scene.getRootObjectsCount(); i++) {
+        const o = global.scene.getRootObject(i);
+        if (o.name !== "LeafDebugUICamera") continue;
+        const c = o.getComponent("Component.Camera") as Camera;
+        if (c && c.enabled) c.enabled = false;
+      }
+    });
+  }
+
+  private cameraAt(): vec3 {
     for (let i = 0; i < global.scene.getRootObjectsCount(); i++) {
       const object = global.scene.getRootObject(i);
-      if (object.getComponent("Component.Camera")) return object.getTransform().getWorldPosition().x;
+      if (object.name !== "LeafDebugUICamera" && object.getComponent("Component.Camera")) return object.getTransform().getWorldPosition();
     }
-    return 0;
+    return vec3.zero();
   }
 }

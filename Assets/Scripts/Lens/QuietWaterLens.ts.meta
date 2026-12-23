@@ -36,6 +36,7 @@
     overrideHead: false
     overridePitch: false
     overrideYaw: false
+    playSounds: false
     seed: false
     splashBig: false
     splashSmall: false
@@ -60,6 +61,7 @@
       splashBig: !<reference.AudioTrackAsset[]>
         []
       waterLoop: !<reference.AudioTrackAsset> 00000000-0000-0000-0000-000000000000
+      playSounds: false
       seed: !<float> 0.000000
       clockSpeed: !<float> 1.000000
       overrideHead: false
@@ -77,6 +79,7 @@
     - "// @input Asset.AudioTrackAsset[] splashSmall"
     - "// @input Asset.AudioTrackAsset[] splashBig"
     - // @input Asset.AudioTrackAsset waterLoop
+    - '// @input bool playSounds {"hint":"Splashes and lapping water. Off for scenarios and captures"}'
     - '// @input float seed {"hint":"Fixed random seed; 0 uses Math.random"}'
     - '// @input float clockSpeed = 1 {"hint":"1 normally; above 1 the session runs faster in steps of at most 1/30 s; 0 freezes everything"}'
     - '// @input bool overrideHead {"hint":"Use the head pose below instead of the camera (scenarios)"}'

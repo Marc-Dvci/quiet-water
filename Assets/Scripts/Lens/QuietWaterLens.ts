@@ -6,21 +6,29 @@ import { seeded } from "../Core/Random";
 import { ButtonId, Session, SessionView } from "../Core/Session";
 import { Pose, Splash } from "../Core/Swimmers";
 import { V3, add, facing, flat, normalize, scale, sub, v3 } from "../Core/Vec3";
+import { DRILL, secs } from "../Core/Words";
 import { Figure, FigureMeshes, toVec } from "./Figures";
 import { Geo, RGBA, hex, ladder, poolBody, waterLines, waterSurface, withAlpha } from "./Geo";
 import { makeBuilder, refill } from "./GeoMesh";
-import { Placement, WordsBlock } from "./Words3D";
+import { Box, Head, LIMIT_X, Seen, VIEW_HALF_H, VIEW_HALF_W, at, beyond, boxOf, copingEdge, overlap, see, tan } from "./Sight";
+import { Content, Placement, WordsBlock } from "./Words3D";
 import { Pinch } from "./Pinch";
 import { ButtonColumn } from "./ButtonColumn";
-
-/** The view of the display, near enough: 32 x 37 degrees. */
-export const VIEW_HALF_W = 16;
-export const VIEW_HALF_H = 18.5;
 
 const STAND_IN = [v3(-400, -183, -200), v3(400, -183, -200), v3(400, -183, -600), v3(-400, -183, -600)];
 const STAND_IN_WATER_Y = -183;
 const COPING_TOP = -171;
+const COPING_WIDTH = 30;
+/** The middle of the words stands this far above the far coping, cm. */
+const WORDS_ABOVE = 60;
+/** The water: a dim, see-through aqua, so the floor and the paving beyond read through it. */
+const WATER = hex("#00404E", 0.5);
+/** The rails of the ladder, for keeping words off them. */
+const LADDER: V3[] = [303, 357].flatMap((x) => [-230, -97].flatMap((y) => [-637, -586].map((z) => v3(x, y, z))));
 const MAX_STEP = 1 / 30;
+/** The mark on a cell: lines this wide, this far inside the cell, cm. */
+export const MARK_WIDTH = 1;
+export const MARK_INSET = 5;
 const WHITE = hex("#FFFFFF");
 const AMBER = hex("#FFB547");
 const UPV = v3(0, 1, 0);
@@ -108,6 +116,8 @@ export interface Drawn {
   corners: number;
   words: string;
   note: string;
+  /** The big numbers of the results, each with its label. */
+  stats: string[];
   buttons: string[];
 }
 
@@ -127,6 +137,10 @@ export class QuietWaterLens extends BaseScriptComponent {
   @input splashSmall: AudioTrackAsset[];
   @input splashBig: AudioTrackAsset[];
   @input waterLoop: AudioTrackAsset;
+
+  @input
+  @hint("Splashes and lapping water. Off for scenarios and captures")
+  playSounds: boolean = false;
 
   @input
   @hint("Fixed random seed; 0 uses Math.random")
@@ -156,7 +170,7 @@ export class QuietWaterLens extends BaseScriptComponent {
   view: SessionView | null = null;
   readonly drawn: Drawn = {
     swimmers: 0, splashDrops: 0, marks: 0, rim: 0, trail: 0, ring: false, spot: false, arrow: false,
-    reticle: false, corners: 0, words: "", note: "", buttons: [],
+    reticle: false, corners: 0, words: "", note: "", stats: [], buttons: [],
   };
 
   private camera: SceneObject | null = null;
@@ -168,10 +182,14 @@ export class QuietWaterLens extends BaseScriptComponent {
   /** Where the words and the note were drawn last frame. */
   wordsPlace: Placement | null = null;
   notePlace: Placement | null = null;
+  private edge: V3[] = [];
+  private edgeKey = "";
   /** Swimmer ids of every splash drawn since the last restart. */
   splashLog: number[] = [];
 
   private figureMeshes!: FigureMeshes;
+  private faint!: Material;
+  private solid!: Material;
   figures: Figure[] = [];
   targets: { so: SceneObject; interactable: Interactable }[] = [];
   private hovered = -1;
@@ -216,6 +234,10 @@ export class QuietWaterLens extends BaseScriptComponent {
   }
 
   private onStart(): void {
+    // Solid things hide what is behind them.
+    this.solid = this.opaque.clone();
+    this.solid.mainPass.depthTest = true;
+    this.solid.mainPass.depthWrite = true;
     this.figureMeshes = new FigureMeshes();
     this.buildScene();
     this.pinch = new Pinch(() => this.session?.pinch());
@@ -284,27 +306,12 @@ export class QuietWaterLens extends BaseScriptComponent {
     return a.front && Math.abs(a.ax) <= VIEW_HALF_W - margin && Math.abs(a.ay) <= VIEW_HALF_H - margin;
   }
 
-  /** The point moved the least needed so that a block `halfW` x `halfH` degrees round it fits in the view. */
-  intoView(p: vec3, halfW: number, halfH: number, pose: HeadPose = this.headPose()): vec3 {
-    const a = this.viewAngles(p, pose);
-    const limW = Math.max(0, VIEW_HALF_W - halfW);
-    const limH = Math.max(0, VIEW_HALF_H - halfH);
-    let ax = a.front ? a.ax : a.ax >= 0 ? 90 : -90;
-    let ay = a.front ? a.ay : 0;
-    if (a.front && Math.abs(ax) <= limW && Math.abs(ay) <= limH) return p;
-    ax = Math.max(-limW, Math.min(limW, ax));
-    ay = Math.max(-limH, Math.min(limH, ay));
-    const rad = Math.PI / 180;
-    const dist = Math.max(40, p.distance(pose.eye));
-    const dir = pose.fwd.add(pose.right.uniformScale(Math.tan(ax * rad))).add(pose.up.uniformScale(Math.tan(ay * rad))).normalize();
-    return pose.eye.add(dir.uniformScale(dist));
-  }
-
   /** True when a placed block lies wholly inside the view. */
-  fits(pl: Placement | null, pose: HeadPose = this.headPose()): boolean {
+  fits(pl: Placement | null): boolean {
     if (!pl) return false;
-    const a = this.viewAngles(pl.centre, pose);
-    return a.front && Math.abs(a.ax) + pl.halfW <= VIEW_HALF_W + 0.01 && Math.abs(a.ay) + pl.halfH <= VIEW_HALF_H + 0.01;
+    const w = tan(VIEW_HALF_W);
+    const h = tan(VIEW_HALF_H);
+    return pl.box.x0 >= -w && pl.box.x1 <= w && pl.box.y0 >= -h && pl.box.y1 <= h;
   }
 
   // ---------- Building ----------
@@ -322,6 +329,9 @@ export class QuietWaterLens extends BaseScriptComponent {
     // Setup aids stay visible even where the coping would hide the water's edge.
     const onTop = this.blend.clone();
     onTop.mainPass.depthTest = false;
+    // Bodies under the water: see-through, each part hiding the ones behind it.
+    this.faint = this.blend.clone();
+    this.faint.mainPass.depthWrite = true;
     for (let id = 0; id < 4; id++) this.figure(id);
     this.cornerLine = new Layer(this.root, "Outline", onTop, 36);
     this.marks = new Layer(this.root, "Marks", B, 31);
@@ -336,7 +346,7 @@ export class QuietWaterLens extends BaseScriptComponent {
     this.arrow = fixed(this.root, "Arrow", B, 50, (g) => g.chevron(4, 0.9, withAlpha(AMBER, 1)));
     for (let k = 0; k < 4; k++) {
       this.cornerPins.push(
-        fixed(this.root, "Corner " + (k + 1), this.opaque, 12, (g) => {
+        fixed(this.root, "Corner " + (k + 1), this.solid, 12, (g) => {
           g.cylinder(v3(0, 0, 0), 2.4, 25, WHITE, 14);
           g.sphere(v3(0, 26, 0), 4.5, WHITE, 8, 12);
         }),
@@ -344,13 +354,13 @@ export class QuietWaterLens extends BaseScriptComponent {
     }
     this.words = new WordsBlock(this.root, "Words", 60);
     this.note = new WordsBlock(this.root, "Note", 60);
-    this.buildAudio();
+    if (this.playSounds) this.buildAudio();
   }
 
   private figure(id: number): Figure {
     while (this.figures.length <= id) {
       const k = this.figures.length;
-      const f = new Figure(this.root, k, this.figureMeshes, this.opaque, 10);
+      const f = new Figure(this.root, k, this.figureMeshes, this.solid, this.faint);
       f.root.enabled = false;
       this.figures.push(f);
       this.targets.push(this.makeTarget(k));
@@ -393,12 +403,11 @@ export class QuietWaterLens extends BaseScriptComponent {
     // coping, drawn first (the preview's own ground writes no depth).
     const mask = this.blend.clone();
     mask.mainPass.depthWrite = true;
-    mask.mainPass.colorMask = new vec4b(false, false, false, false);
     const ground = new Geo();
     const deck = -173;
     const ix0 = -431, ix1 = 431, iz0 = -631, iz1 = -169;
     const far = 6000;
-    const clear: RGBA = [0, 0, 0, 0];
+    const clear: RGBA = [0, 0, 0, 0.004];
     const q = (x0: number, z0: number, x1: number, z1: number) =>
       ground.quad(v3(x0, deck, z0), v3(x1, deck, z0), v3(x1, deck, z1), v3(x0, deck, z1), UPV, clear);
     q(-far, -far, far, iz0);
@@ -416,11 +425,14 @@ export class QuietWaterLens extends BaseScriptComponent {
     so.setParent(parent);
     const r = so.createComponent("Component.RenderMeshVisual") as RenderMeshVisual;
     r.mesh = makeBuilder(body).getMesh();
-    r.mainMaterial = this.opaque;
+    r.mainMaterial = this.solid;
     r.renderOrder = 0;
-    this.water = new Layer(parent, "Water", this.blend, 20);
-    this.water.set("water", (g) => waterSurface(g, STAND_IN, y, hex("#8FE3EC", 0.5)));
-    this.lines = new Layer(parent, "Water lines", this.blend, 21);
+    // The surface writes depth: what is drawn after it shows only above the waterline.
+    const surface = this.blend.clone();
+    surface.mainPass.depthWrite = true;
+    this.water = new Layer(parent, "Water", surface, 6);
+    this.water.set("water", (g) => waterSurface(g, STAND_IN, y, WATER));
+    this.lines = new Layer(parent, "Water lines", this.blend, 8);
     if (this.loop && this.waterLoop) {
       this.loop.getSceneObject().getTransform().setWorldPosition(new vec3(0, y + 5, -400));
       this.loop.audioTrack = this.waterLoop;
@@ -576,7 +588,7 @@ export class QuietWaterLens extends BaseScriptComponent {
           if (!cell) continue;
           const u0 = cell.i * pool.cellU;
           const v0 = cell.j * pool.cellV;
-          g.hatch(o, pool.u, pool.v, UPV, u0, u0 + pool.cellU, v0, v0 + pool.cellV, 16, 1.8, withAlpha(AMBER, 0.95 * Math.round(c.strength * 20) / 20));
+          g.cellMark(o, pool.u, pool.v, UPV, u0, u0 + pool.cellU, v0, v0 + pool.cellV, MARK_INSET, MARK_WIDTH, withAlpha(AMBER, Math.round(c.strength * 20) / 20));
         }
       });
     } else this.marks.hide();
@@ -639,48 +651,91 @@ export class QuietWaterLens extends BaseScriptComponent {
     if (spot) this.spot.getTransform().setWorldPosition(new vec3(spot.x, y + 1.2, spot.z));
     this.drawn.spot = !!spot;
 
-    // Words, the note above a swimmer, the arrow, the buttons.
-    this.drawWords(view, pose, poses);
-    const pointer = watch ? watch.pointer : drill ? drill.pointer : null;
-    this.drawArrow(pointer, pose);
-    this.buttons.show(view.buttons, pose, this);
+    // The buttons, the arrow, then the words where there is room for them.
+    const head: Head = { eye: fromVec(pose.eye), fwd: fromVec(pose.fwd), right: fromVec(pose.right), up: fromVec(pose.up) };
+    this.buttons.show(view.buttons, head);
     this.drawn.buttons = view.buttons.map((b) => b.label);
+    const pointer = watch ? watch.pointer : drill ? drill.pointer : null;
+    const arrow = this.drawArrow(pointer, pose, head);
+    this.drawWords(view, head, poses, arrow);
   }
 
-  private drawWords(view: SessionView, pose: HeadPose, poses: Pose[]): void {
+  /** Points along the outer edge of the coping. Before a real pool is outlined, just the aim on the ground. */
+  private copingPoints(view: SessionView): V3[] {
+    const corners = this.useStandInPool ? STAND_IN : view.pool ? view.pool.corners : null;
+    if (!corners) return view.reticle ? [view.reticle] : [];
+    const key = corners.map((c) => c.x.toFixed(0) + "," + c.z.toFixed(0)).join(";");
+    if (key !== this.edgeKey) {
+      this.edgeKey = key;
+      this.edge = copingEdge(corners, this.useStandInPool ? COPING_WIDTH : 0, this.useStandInPool ? COPING_TOP : corners[0].y + 5);
+    }
+    return this.edge;
+  }
+
+  /** What the words keep off: swimmers, ring, spot, trail, ladder, setup aids, the arrow and the buttons. */
+  private taken(view: SessionView, head: Head, poses: Pose[], arrow: Box | null): Box[] {
+    const out: Box[] = [];
+    const keep = (b: Box | null): void => {
+      if (b) out.push(b);
+    };
+    keep(this.buttons.box(head));
+    keep(arrow);
+    if (this.useStandInPool) keep(boxOf(LADDER, head));
+    const side = normalize(flat(head.right));
+    const round = (c: V3, r: number): V3[] => {
+      const pts: V3[] = [];
+      for (let k = 0; k < 12; k++) pts.push(add(c, v3(r * Math.cos((k * Math.PI) / 6), 0, r * Math.sin((k * Math.PI) / 6))));
+      return pts;
+    };
+    // The room a swimmer takes with arms at full reach, so the words don't move with every stroke.
+    for (const p of poses) keep(boxOf([-45, 45].flatMap((s) => [-15, 40].map((h) => add(add(p.pos, scale(side, s)), v3(0, h, 0)))), head));
+    if (this.ring.enabled) keep(boxOf(round(fromVec(this.ring.getTransform().getWorldPosition()), 46), head));
+    if (view.drill && view.drill.spot) keep(boxOf(round(view.drill.spot, 31), head));
+    if (view.drill) for (let k = 0; k < view.drill.trail.length; k += 4) keep(boxOf([view.drill.trail[k]], head, 5));
+    if (view.reticle) keep(boxOf(round(view.reticle, 16), head));
+    if (view.screen === "setup") for (const c of view.corners) keep(boxOf([c, add(c, v3(0, 30, 0))], head, 6));
+    return out;
+  }
+
+  private drawWords(view: SessionView, head: Head, poses: Pose[], arrow: Box | null): void {
     const w = view.words;
-    const place = (p: vec3, hw: number, hh: number) => this.intoView(p, hw, hh, pose);
-    const pool = view.pool;
     const drill = view.drill;
-    const above = (p: V3, h: number) => toVec(add(p, v3(0, h, 0)));
-    if (!w || (!w.title && !w.detail)) {
+    const note = drill ? drill.note : null;
+    const shown = !!w && !!(w.title || w.detail);
+    const edge = this.copingPoints(view);
+    const seen: Seen[] = shown || note ? edge.map((p) => see(p, head)) : [];
+    const avoid = shown || note ? this.taken(view, head, poses, arrow) : [];
+    const top = edge.length > 0 ? edge[0].y : head.eye.y - 160;
+    // Over the paving beyond the far side, in line with what the words are about.
+    const put = (block: WordsBlock, c: Content, about: V3): Placement => {
+      const far = edge.length > 2 ? beyond(head.eye, about, edge) : about;
+      const s = see(v3(far.x, top + WORDS_ABOVE, far.z), head);
+      const ahead = s.z > 100;
+      const d = sub(far, head.eye);
+      const turn = d.x * head.right.x + d.y * head.right.y + d.z * head.right.z >= 0 ? 1 : -1;
+      return block.show(c, ahead ? { x: s.x, y: s.y } : { x: turn * LIMIT_X, y: 0 }, ahead ? s.z : 600, head, seen, avoid);
+    };
+    if (!w || !shown) {
       this.words.hide();
       this.wordsPlace = null;
       this.drawn.words = "";
+      this.drawn.stats = [];
     } else {
-      let anchor: vec3;
-      if (view.screen === "setup") {
-        const r = view.reticle;
-        if (r) {
-          const fh = normalize(flat(fromVec(pose.fwd)));
-          anchor = toVec(add(add(r, scale(fh, 40)), v3(0, 25, 0)));
-        } else anchor = pose.eye.add(pose.fwd.uniformScale(300));
-      } else if (drill && (drill.phase === "found" || drill.phase === "revealed") && drill.ring !== null) {
-        const f = this.figures[drill.ring];
-        anchor = f ? above(f.headTop, 45) : above(pool ? pool.centre : fromVec(pose.eye), 60);
-      } else if (drill && drill.phase === "replay" && drill.spot) {
-        const right = normalize(flat(fromVec(pose.right)));
-        anchor = toVec(add(add(drill.spot, scale(right, 90)), v3(0, 45, 0)));
-      } else if (pool) anchor = above(pool.centre, 60);
-      else anchor = pose.eye.add(pose.fwd.uniformScale(300));
-      const beside = !!drill && drill.phase === "replay";
-      this.wordsPlace = this.words.show(w, anchor, pose.eye, place, beside ? "centre" : "bottom", pose.up);
-      this.drawn.words = [w.title, w.detail, w.hint].join(" | ");
+      const ringed = drill && drill.ring !== null ? poses.find((p) => p.id === drill.ring) : undefined;
+      let about = view.pool ? view.pool.centre : add(head.eye, scale(head.fwd, 400));
+      if (view.screen === "setup") about = view.reticle ?? about;
+      else if (drill && drill.phase === "replay" && drill.spot) about = drill.spot;
+      else if (drill && (drill.phase === "found" || drill.phase === "revealed") && ringed) about = ringed.pos;
+      const results = !!drill && drill.phase === "results";
+      const stats = drill && results ? drill.times.map((x, k) => ({ value: x === null ? DRILL.notFound : secs(x), label: DRILL.roundLabel(k + 1) })) : [];
+      this.wordsPlace = put(this.words, { title: w.title, detail: results ? "" : w.detail, hint: w.hint, stats }, about);
+      this.drawn.words = [w.title, results ? "" : w.detail, w.hint].join(" | ");
+      this.drawn.stats = stats.map((s) => s.value + " " + s.label);
     }
-    const note = drill ? drill.note : null;
-    const f = note ? this.figures[note.id] : null;
-    if (note && f) {
-      this.notePlace = this.note.show(note.words, above(f.headTop, 30), pose.eye, place, "bottom", pose.up);
+    const by = note ? poses.find((p) => p.id === note.id) : undefined;
+    if (note && by) {
+      if (this.wordsPlace) avoid.push(this.wordsPlace.box);
+      this.notePlace = put(this.note, { ...note.words, stats: [] }, by.pos);
       this.drawn.note = note.words.title;
     } else {
       this.note.hide();
@@ -689,11 +744,12 @@ export class QuietWaterLens extends BaseScriptComponent {
     }
   }
 
-  private drawArrow(target: V3 | null, pose: HeadPose): void {
+  /** The arrow just inside the edge of the view, pointing to `target`; above the buttons when they are in the way. */
+  private drawArrow(target: V3 | null, pose: HeadPose, head: Head): Box | null {
     this.drawn.arrow = !!target;
     if (!target) {
       this.arrow.enabled = false;
-      return;
+      return null;
     }
     const d = toVec(target).sub(pose.eye);
     let x = d.dot(pose.right);
@@ -703,17 +759,21 @@ export class QuietWaterLens extends BaseScriptComponent {
     x /= len;
     yv /= len;
     const D = 80;
-    const rad = Math.PI / 180;
-    const hw = D * Math.tan((VIEW_HALF_W - 2.5) * rad);
-    const hh = D * Math.tan((VIEW_HALF_H - 2.5) * rad);
+    const hw = tan(VIEW_HALF_W - 2.5);
+    const hh = tan(VIEW_HALF_H - 2.5);
     // On the rectangle just inside the edge, in the target's direction.
     const k = Math.min(hw / Math.max(1e-6, Math.abs(x)), hh / Math.max(1e-6, Math.abs(yv)));
-    const p = pose.eye.add(pose.fwd.uniformScale(D)).add(pose.right.uniformScale(x * k)).add(pose.up.uniformScale(yv * k));
+    const r = tan(2.2);
+    const px = x * k;
+    let py = yv * k;
+    const taken = this.buttons.box(head);
+    if (taken && overlap({ x0: px - r, x1: px + r, y0: py - r, y1: py + r }, taken)) py = taken.y1 + r + tan(0.6);
     const t = this.arrow.getTransform();
     this.arrow.enabled = true;
-    t.setWorldPosition(p);
+    t.setWorldPosition(toVec(at(head, px, py, D)));
     const base = quat.lookAt(pose.fwd.uniformScale(-1), pose.up);
     t.setWorldRotation(base.multiply(quat.angleAxis(Math.atan2(yv, x), vec3.forward())));
+    return { x0: px - r, x1: px + r, y0: py - r, y1: py + r };
   }
 
   private splash(s: Splash): void {

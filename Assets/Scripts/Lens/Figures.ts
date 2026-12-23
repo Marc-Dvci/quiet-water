@@ -1,57 +1,131 @@
-// The swimmers, drawn from a Core `Pose`: a head with a swim cap, a torso, legs and two arms. The meshes are built
-// once; each frame only the parts' transforms move. Parts under the water are seen through the see-through water
-// surface, which draws after them, so they read fainter and tinted aqua.
+// The swimmers, drawn from a Core `Pose`. Each body is drawn twice from the same transforms: once faint and aqua, before
+// the water, and once in full strength after it. The water's surface writes depth, so it cuts the second one off at the
+// waterline: what is above the water is clear, what is under it is a tinted shape.
 
 import { Pose } from "../Core/Swimmers";
-import { V3, add, normalize, scale, v3 } from "../Core/Vec3";
-import { Geo, RGBA, SUN, hex } from "./Geo";
+import { V3, add, dot, length, normalize, scale, sub, v3 } from "../Core/Vec3";
+import { Geo, RGBA, SUN, hex, withAlpha } from "./Geo";
 import { makeBuilder } from "./GeoMesh";
 
 export const CAPS: RGBA[] = ["#FF6F59", "#FFD23F", "#9BE564", "#5CC8FF", "#B28DFF", "#F4F6F8"].map((h) => hex(h));
-export const SKIN: RGBA = hex("#E6ECEF");
-/** The same tone seen through the water: fainter and aqua. */
-const UNDER: RGBA = [0.62, 0.84, 0.88, 1];
-const blendTo = (a: RGBA, b: RGBA, t: number): RGBA => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, 1];
+export const SKIN: RGBA = hex("#EAE6E1");
+const FEATURE: RGBA = hex("#3A444C");
+/** Bodies seen through the water. */
+const UNDER: RGBA = hex("#C4F6FA");
+const UNDER_TOP = 0.8;
+const UNDER_FEET = 0.5;
 
 const HEAD_R = 11;
-const TORSO_LEN = 44;
-const ARM_LEN = 54;
-const LEGS_LEN = 66;
+const NECK = 17;
+export const TORSO_LEN = 45;
+export const LEGS_LEN = 60;
+const SHOULDER = 17;
+const HIP = 7;
+const UPPER_ARM = 27;
+const FOREARM = 29;
 const UP = v3(0, 1, 0);
+const TAU = Math.PI * 2;
+
+/** Draw order: faint bodies, then the water (Session's main component uses 6 to 8), then what stands above it. */
+export const ORDER_UNDER = 4;
+export const ORDER_ABOVE = 12;
 
 export const toVec = (p: V3): vec3 => new vec3(p.x, p.y, p.z);
+const mixNum = (a: number, b: number, t: number): number => a + (b - a) * t;
+const clamp01 = (x: number): number => Math.max(0, Math.min(1, x));
 
-function lit(): Geo {
-  const g = new Geo();
-  g.light = SUN;
-  return g;
-}
+type PartName = "head" | "neck" | "torso" | "upper" | "fore" | "leg";
 
-/** Meshes shared by every swimmer: one head per cap colour, a torso, an arm, the legs. */
+/** Meshes shared by every swimmer. */
 export class FigureMeshes {
-  readonly heads: RenderMesh[] = [];
-  readonly torso: RenderMesh;
-  readonly arm: RenderMesh;
-  readonly legs: RenderMesh;
+  readonly heads: RenderMesh[];
+  readonly clear: Record<PartName, RenderMesh>;
+  readonly faint: Record<PartName, RenderMesh>;
 
   constructor() {
-    for (const cap of CAPS) {
-      const g = lit();
-      // Face toward -z. The cap covers the top and the back of the head.
-      g.sphere(v3(0, 0, 0), HEAD_R, (n) => (n.y > 0.18 || (n.z > 0.3 && n.y > -0.4) ? cap : SKIN), 12, 18);
-      this.heads.push(makeBuilder(g).getMesh());
-    }
-    const t = lit();
-    // Shoulders in the light, the rest of the torso under the water.
-    t.capsule(v3(0, 0, 0), v3(0, -TORSO_LEN, 0), 13, (_n, p) => blendTo(SKIN, UNDER, Math.max(0, Math.min(1, (-p.y - 4) / 18))), 5, 16);
-    this.torso = makeBuilder(t).getMesh();
-    const a = lit();
-    a.capsule(v3(0, 0, 0), v3(0, -ARM_LEN, 0), 4.5, SKIN, 4, 12);
-    this.arm = makeBuilder(a).getMesh();
-    const l = lit();
-    l.capsule(v3(0, 0, 0), v3(0, -LEGS_LEN, 0), 8, blendTo(SKIN, UNDER, 1), 4, 14);
-    this.legs = makeBuilder(l).getMesh();
+    this.heads = CAPS.map((cap) => this.make((g) => head(g, SKIN, cap, true)));
+    const build = (paint: (len: number, from: number) => RGBA | ((n: V3, p: V3) => RGBA), lit: boolean): Record<PartName, RenderMesh> => ({
+      head: this.make((g) => head(g, paint(1, 0) as RGBA, null, false), lit),
+      neck: this.make((g) => g.cylinder(v3(0, 0, 0), 5.2, 1, paint(1, 0) as RGBA, 14), lit),
+      torso: this.make((g) => torso(g, paint(TORSO_LEN, 0)), lit),
+      upper: this.make((g) => limb(g, [[0, -5.4], [3.4, -4.2], [5.2, -1.2], [5.2, 2], [4.4, UPPER_ARM - 2], [3.6, UPPER_ARM + 2], [0, UPPER_ARM + 4]], paint(1, 0) as RGBA), lit),
+      fore: this.make((g) => {
+        const c = paint(1, 0) as RGBA;
+        limb(g, [[0, -4], [3.6, -2.4], [4.2, 1], [3, FOREARM - 9], [3, FOREARM - 7]], c);
+        g.capsule(v3(0, -(FOREARM - 7), 0), v3(0, -(FOREARM - 1), 0), 4, c, 4, 12);
+      }, lit),
+      leg: this.make((g) => {
+        limb(g, [[0, -4], [6, -2], [7.4, 3], [6.8, 14], [5.2, 28], [4.8, 36], [3.4, LEGS_LEN - 8], [3.4, LEGS_LEN - 5], [0, LEGS_LEN - 2]], paint(LEGS_LEN, TORSO_LEN));
+        g.capsule(v3(0, -(LEGS_LEN - 4), 0), v3(0, -(LEGS_LEN - 3), -9), 3, paint(LEGS_LEN, TORSO_LEN), 3, 10);
+      }, lit),
+    });
+    this.clear = build(() => SKIN, true);
+    const whole = TORSO_LEN + LEGS_LEN;
+    this.faint = build((len, from) => (len === 1 ? withAlpha(UNDER, UNDER_TOP) : (_n, p) => withAlpha(UNDER, mixNum(UNDER_TOP, UNDER_FEET, clamp01((from - p.y) / whole)))), true);
   }
+
+  private make(fill: (g: Geo) => void, lit = true): RenderMesh {
+    const g = new Geo();
+    if (lit) g.light = { dir: SUN.dir, ambient: 0.76 };
+    fill(g);
+    return makeBuilder(g).getMesh();
+  }
+}
+
+/** A tapered limb hanging from the origin down -y: `profile` is [radius, distance down]. */
+function limb(g: Geo, profile: [number, number][], paint: RGBA | ((n: V3, p: V3) => RGBA)): void {
+  g.lathe(v3(0, 0, 0), v3(0, -1, 0), profile, paint, 14);
+}
+
+/** The head faces -z. The cap is a dome over the top two thirds, higher over the brow than at the nape. */
+function head(g: Geo, skin: RGBA, cap: RGBA | null, face: boolean): void {
+  g.sphere(v3(0, 0, 0), HEAD_R, skin, 14, 22);
+  if (cap) {
+    const axis = normalize(v3(0, 0.9, 0.44));
+    const from = Math.asin(0.1);
+    const R = HEAD_R + 0.7;
+    const profile: [number, number][] = [[HEAD_R * Math.cos(from) - 0.3, R * Math.sin(from)]];
+    for (let k = 0; k <= 9; k++) {
+      const a = mixNum(from, Math.PI / 2, k / 9);
+      profile.push([k === 9 ? 0 : R * Math.cos(a), R * Math.sin(a)]);
+    }
+    g.lathe(v3(0, 0, 0), axis, profile, cap, 26);
+  }
+  if (!face) return;
+  const on = (latDeg: number, lonDeg: number, r: number): void => {
+    const la = (latDeg * Math.PI) / 180;
+    const lo = (lonDeg * Math.PI) / 180;
+    const n = v3(Math.sin(lo) * Math.cos(la), Math.sin(la), -Math.cos(lo) * Math.cos(la));
+    g.disc(scale(n, HEAD_R + 0.12), r, n, FEATURE, 14);
+  };
+  on(2, -21, 1.35);
+  on(2, 21, 1.35);
+  on(-32, 0, 1.7);
+  g.sphere(v3(0, -2.2, -HEAD_R - 0.1), 1.7, skin, 6, 10);
+}
+
+/** Shoulders at the origin, hips `TORSO_LEN` down -y. Broad across x, flatter along z. */
+function torso(g: Geo, paint: RGBA | ((n: V3, p: V3) => RGBA)): void {
+  const from = g.count;
+  g.lathe(
+    v3(0, 0, 0),
+    v3(0, -1, 0),
+    [[0, -5.5], [5, -5], [8, -3.6], [11.5, -1], [13, 4], [12.8, 12], [10.6, 25], [11.2, 33], [12.2, 40], [10.5, 46], [6, 49], [0, 50]],
+    paint,
+    20,
+  );
+  // An ellipse across the body, rounder where the neck starts.
+  for (let i = from; i < g.count; i++) {
+    const o = i * 10;
+    const k = clamp01((5 - g.data[o + 1]) / 5);
+    g.data[o] *= mixNum(1, 1.42, k);
+    g.data[o + 2] *= mixNum(1, 0.82, k);
+  }
+}
+
+interface Pair {
+  above: SceneObject | null;
+  under: SceneObject;
 }
 
 function part(parent: SceneObject, name: string, mesh: RenderMesh, mat: Material, order: number): RenderMeshVisual {
@@ -64,88 +138,150 @@ function part(parent: SceneObject, name: string, mesh: RenderMesh, mat: Material
   return r;
 }
 
+/** Middle joint of a two-part limb from `a` to `b`, bent toward `pole`; returns the end it can reach too. */
+function bend(a: V3, b: V3, l1: number, l2: number, pole: V3): { mid: V3; end: V3 } {
+  const d0 = sub(b, a);
+  const dir = normalize(d0);
+  const d = Math.max(Math.abs(l1 - l2) + 1, Math.min(l1 + l2 - 0.5, length(d0)));
+  const along = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
+  const off = Math.sqrt(Math.max(0, l1 * l1 - along * along));
+  const side = normalize(sub(pole, scale(dir, dot(pole, dir))));
+  return { mid: add(a, add(scale(dir, along), scale(side, off))), end: add(a, scale(dir, d)) };
+}
+
 /** One swimmer's scene objects. */
 export class Figure {
   readonly root: SceneObject;
-  private readonly head: RenderMeshVisual;
-  private readonly torso: RenderMeshVisual;
-  private readonly legs: RenderMeshVisual;
-  private readonly arms: RenderMeshVisual[];
+  private readonly headAbove: RenderMeshVisual;
+  private readonly parts: Record<string, Pair> = {};
   private cap = -1;
+  private hands: V3[] | null = null;
+  private arms = "";
+  /** Where the top of the head is. */
+  headTop = v3(0, 0, 0);
+  /** Middles of the parts above or near the surface, for keeping words off the swimmer. */
+  readonly body: V3[] = [];
 
   constructor(
     parent: SceneObject,
     readonly id: number,
     private readonly meshes: FigureMeshes,
-    mat: Material,
-    order: number,
+    clear: Material,
+    faint: Material,
   ) {
     this.root = global.scene.createSceneObject("Swimmer " + id);
     this.root.setParent(parent);
-    this.head = part(this.root, "Head", meshes.heads[0], mat, order);
-    this.torso = part(this.root, "Torso", meshes.torso, mat, order);
-    this.legs = part(this.root, "Legs", meshes.legs, mat, order);
-    this.arms = [part(this.root, "Right arm", meshes.arm, mat, order), part(this.root, "Left arm", meshes.arm, mat, order)];
+    const pair = (name: string, p: PartName, above: boolean): Pair => {
+      const under = part(this.root, name + " under", meshes.faint[p], faint, ORDER_UNDER).getSceneObject();
+      const top = above ? part(this.root, name, meshes.clear[p], clear, ORDER_ABOVE).getSceneObject() : null;
+      const both = { above: top, under };
+      this.parts[name] = both;
+      return both;
+    };
+    for (const s of ["Left leg", "Right leg"]) pair(s, "leg", false);
+    pair("Torso", "torso", true);
+    pair("Neck", "neck", true);
+    for (const s of ["Right", "Left"]) {
+      pair(s + " upper arm", "upper", true);
+      pair(s + " forearm", "fore", true);
+    }
+    this.headAbove = (pair("Head", "head", true).above as SceneObject).getComponent("Component.RenderMeshVisual") as RenderMeshVisual;
   }
 
-  /** Where the top of the head is, for notes and words above the swimmer. */
-  headTop = v3(0, 0, 0);
+  private put(name: string, at: V3, rot: quat, size?: vec3): void {
+    const p = this.parts[name];
+    for (const so of [p.above, p.under]) {
+      if (!so) continue;
+      const t = so.getTransform();
+      t.setWorldPosition(toVec(at));
+      t.setWorldRotation(rot);
+      if (size) t.setLocalScale(size);
+    }
+  }
 
   draw(p: Pose): void {
     if (p.cap !== this.cap) {
       this.cap = p.cap;
-      this.head.mesh = this.meshes.heads[((p.cap % CAPS.length) + CAPS.length) % CAPS.length];
+      this.headAbove.mesh = this.meshes.heads[((p.cap % CAPS.length) + CAPS.length) % CAPS.length];
     }
+    const water = p.pos.y;
     const yaw = (p.yawDeg * Math.PI) / 180;
     const F = v3(-Math.sin(yaw), 0, -Math.cos(yaw));
     const R = v3(Math.cos(yaw), 0, -Math.sin(yaw));
-    const phi = ((10 + 80 * Math.max(0, Math.min(1, p.upright))) * Math.PI) / 180;
+    // 0 lying at the surface, 1 upright; 0 to 1 as the head tips back.
+    const t = clamp01((p.upright - 0.2) / 0.65);
+    const back = clamp01(p.tiltDeg / 35);
+    const phi = ((7 + 83 * t) * Math.PI) / 180;
     // Body axis from the head to the feet, and the belly side.
     const b = add(scale(F, -Math.cos(phi)), scale(UP, -Math.sin(phi)));
     const nb = add(scale(F, Math.sin(phi)), scale(UP, -Math.cos(phi)));
-    const h = scale(b, -1);
 
-    const C = add(p.pos, v3(0, p.headUp - HEAD_R, 0));
-    this.headTop = add(p.pos, v3(0, p.headUp, 0));
-    const pitch = (-(1 - p.upright) * 55 + p.tiltDeg) * (Math.PI / 180);
-    const ht = this.head.getTransform();
-    ht.setWorldPosition(toVec(C));
-    ht.setWorldRotation(quat.angleAxis(yaw, vec3.up()).multiply(quat.angleAxis(pitch, vec3.right())));
+    // Tipped back, the crown goes under and the face comes up: the middle of the head sits at the surface, sunk
+    // between shoulders that are just at the waterline.
+    const headY = p.headUp - HEAD_R + 10 * back;
+    const S = add(p.pos, scale(b, NECK * (1 - t)));
+    S.y = water + mixNum(mixNum(-7, 2, t), 0.5 * headY, back);
+    const C = add(add(p.pos, scale(F, -5 * back)), v3(0, headY, 0));
+    this.headTop = add(C, v3(0, HEAD_R, 0));
+    const pitch = (-(1 - t) * 52 + p.tiltDeg * 1.25) * (Math.PI / 180);
+    this.put("Head", C, quat.angleAxis(yaw, vec3.up()).multiply(quat.angleAxis(pitch, vec3.right())));
 
-    const S = add(C, scale(b, 17));
-    const bodyRot = quat.lookAt(toVec(scale(nb, -1)), toVec(h));
-    const tt = this.torso.getTransform();
-    tt.setWorldPosition(toVec(add(S, scale(b, 6))));
-    tt.setWorldRotation(bodyRot);
-    tt.setLocalScale(new vec3(1.3, 1, 0.8));
-    const lt = this.legs.getTransform();
-    lt.setWorldPosition(toVec(add(S, scale(b, 58))));
-    lt.setWorldRotation(bodyRot);
-    lt.setLocalScale(new vec3(1.6, 1, 0.9));
+    const bodyRot = quat.lookAt(toVec(scale(nb, -1)), toVec(scale(b, -1)));
+    this.put("Torso", S, bodyRot);
+    const throat = sub(C, S);
+    this.put("Neck", S, quat.rotationFromTo(vec3.up(), toVec(normalize(throat))), new vec3(1, Math.max(1, length(throat)), 1));
+    const beat = TAU * p.armPhase;
+    const kick = p.arms === "stroke" ? 13 * Math.sin(3 * beat) : p.arms === "splash" ? 16 * Math.sin(beat) : p.arms === "press" ? 5 * Math.sin(beat) : 0;
+    for (const s of [1, -1]) {
+      const hip = add(add(S, scale(b, TORSO_LEN - 3)), scale(R, HIP * s));
+      this.put(s > 0 ? "Right leg" : "Left leg", hip, bodyRot.multiply(quat.angleAxis(((kick * s) * Math.PI) / 180, vec3.right())));
+    }
 
-    const tau = Math.PI * 2;
+    // Hands first, then the elbow between shoulder and hand.
+    const fresh = !this.hands || this.arms === "";
+    this.arms = p.arms;
+    this.body.length = 0;
+    this.body.push(C, S);
+    const hands: V3[] = [];
     for (let k = 0; k < 2; k++) {
       const s = k === 0 ? 1 : -1;
-      const shoulder = add(add(S, scale(b, 5)), scale(R, 17 * s));
-      let dir: V3;
-      let len = 1;
-      if (p.arms === "stroke") {
-        // Front crawl: reach, pull under the body, push back, then a low recovery out to the side.
-        const a = tau * (p.armPhase + 0.5 * k);
-        const sn = Math.sin(a);
-        dir = add(add(scale(h, Math.cos(a)), scale(nb, sn > 0 ? sn : 0.35 * sn)), scale(R, (0.15 + (sn < 0 ? -0.4 * sn : 0)) * s));
+      const J = add(S, scale(R, SHOULDER * s));
+      let H: V3;
+      let pole: V3;
+      if (p.arms === "press") {
+        // Out to the sides at the surface, pressing down and coming up again. Never a wave, never forward.
+        H = add(add(J, scale(R, 47 * s)), scale(F, 10));
+        H.y = water + 3 + 6 * Math.cos(beat);
+        pole = add(scale(UP, 0.55), scale(F, -0.8));
       } else if (p.arms === "splash") {
-        dir = add(add(scale(R, 0.75 * s), scale(F, 0.55)), scale(UP, 0.15 + 0.45 * Math.cos(tau * p.armPhase)));
-      } else if (p.arms === "press") {
-        dir = add(add(scale(R, 0.95 * s), scale(F, 0.15)), scale(UP, -(0.25 + 0.12 * Math.sin(tau * p.armPhase))));
+        // Both hands come up and slap the water in front.
+        H = add(add(S, scale(R, 15 * s)), scale(F, 38));
+        H.y = water + 1 + 27 * Math.pow(0.5 + 0.5 * Math.cos(beat), 1.3);
+        pole = add(scale(R, s), scale(UP, -0.5));
+      } else if (p.arms === "hold") {
+        H = add(add(S, scale(R, 15 * s)), scale(F, 51));
+        H.y = water + 15.5;
+        pole = add(scale(R, s), scale(UP, -0.8));
       } else {
-        dir = add(add(scale(R, 0.22 * s), scale(F, 0.97)), scale(UP, 0.12));
-        len = 0.8;
+        // Front crawl: reach, pull under the body, then out of the water and over, elbow high.
+        const a = beat + Math.PI * k;
+        const c = Math.cos(a);
+        const n = Math.sin(a);
+        H = add(add(J, scale(F, 47 * c)), scale(R, s * (2 + (n < 0 ? -14 * n : 0))));
+        H.y = water + (n > 0 ? -4 - 32 * n : -4 - 30 * n);
+        pole = add(scale(UP, 0.7 - 0.7 * n), scale(R, 0.7 * s));
       }
-      const at = this.arms[k].getTransform();
-      at.setWorldPosition(toVec(shoulder));
-      at.setWorldRotation(quat.rotationFromTo(vec3.down(), toVec(normalize(dir))));
-      at.setLocalScale(new vec3(1, len, 1));
+      // A change of stroke eases over a few frames.
+      const rel = sub(H, J);
+      const prev = this.hands ? this.hands[k] : rel;
+      const eased = fresh ? rel : add(prev, scale(sub(rel, prev), 0.4));
+      hands.push(eased);
+      const arm = bend(J, add(J, eased), UPPER_ARM, FOREARM, pole);
+      const name = s > 0 ? "Right" : "Left";
+      this.put(name + " upper arm", J, quat.rotationFromTo(vec3.down(), toVec(normalize(sub(arm.mid, J)))));
+      this.put(name + " forearm", arm.mid, quat.rotationFromTo(vec3.down(), toVec(normalize(sub(arm.end, arm.mid)))));
+      this.body.push(arm.mid, arm.end);
     }
+    this.hands = hands;
   }
 }

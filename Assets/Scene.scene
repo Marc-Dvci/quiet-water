@@ -7,6 +7,9 @@
     - !<own> f5d74682-203a-4970-81ea-9fa7b88c96bb
     - !<own> fe1d8485-4e70-4692-b2f0-c26c198d9246
     - !<own> f88eeb09-a657-4aab-9b3d-2832ccfcaaa3
+    - !<own> d70985b4-cb9e-40e2-88cc-1b577b4c404c
+    - !<own> 33a0a819-079a-4243-9fe9-a465608180ad
+    - !<own> 6cfba8fc-f4ea-4857-8867-d4773c53b7a9
   layers: !<Layers/267ee9a7-aff2-4f9d-9a49-f71214747d03>
     userLayers:
       - id: 1
@@ -667,6 +670,21 @@
   BlendNormals: false
   BlendShapes:
     {}
+- !<SceneObject/33a0a819-079a-4243-9fe9-a465608180ad>
+  PrefabRemaps:
+    []
+  Name: StandInPool
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    []
+  Components:
+    []
 - !<SceneObject/33c3b818-8a2f-4298-8659-2ea691615666>
   PrefabRemaps:
     []
@@ -1073,6 +1091,21 @@
     - !<own> 0e778a10-bd57-4a2a-b20a-b6f4326e8058
   Components:
     []
+- !<SceneObject/6cfba8fc-f4ea-4857-8867-d4773c53b7a9>
+  PrefabRemaps:
+    []
+  Name: QuietWater
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    []
+  Components:
+    - !<own> 87d6390f-297f-4c99-b95c-a4b87484db93
 - !<SceneObject/6dbaab8f-d98a-4f36-b836-1d7c8a0cca87>
   PrefabRemaps:
     []
@@ -1382,6 +1415,45 @@
     - !<own> 1fc7fa3e-6910-4741-b8a7-1b6660a39a9d
   Components:
     - !<own> 28e05826-1521-46fa-a54c-80f2957ec80c
+- !<ScriptComponent/87d6390f-297f-4c99-b95c-a4b87484db93>
+  PrefabRemaps:
+    []
+  Name: QuietWaterLens
+  Enabled: true
+  ScriptAsset: !<reference> a8ff748c-808a-4342-8f72-ff415f684734
+  ScriptInputsDefault:
+    useStandInPool: true
+    seed: true
+    clockSpeed: true
+    overrideHead: true
+    overrideEye: true
+    overrideYaw: true
+    overridePitch: true
+  ScriptTypesDefault:
+    {}
+  ScriptInputs:
+    "":
+      useStandInPool: true
+      standInPool: !<reference.SceneObject> 33a0a819-079a-4243-9fe9-a465608180ad
+      opaque: !<reference.Material> 30ea44ba-eaad-4cc4-8522-ed04b843d997
+      blend: !<reference.Material> 0dba075a-65e9-4246-adb1-beee96d387e5
+      splashSmall: !<reference.AudioTrackAsset[]>
+        - !<reference> 56bd99ac-6e30-4b58-b5ed-5867050e650d
+        - !<reference> 1177ac21-323e-4625-bf2a-e379e893af31
+        - !<reference> ddefd3f0-ae81-4ce3-b7fb-a09d89304c0e
+      splashBig: !<reference.AudioTrackAsset[]>
+        - !<reference> 0a10c951-97fc-40f5-9d0c-45ebd3c18c9e
+        - !<reference> 0b26ec36-d004-4b44-9420-671077e167c2
+      waterLoop: !<reference.AudioTrackAsset> bd9abd21-2ab2-4e66-a5de-1d96c31a6614
+      seed: !<float> 0.000000
+      clockSpeed: !<float> 1.000000
+      overrideHead: false
+      overrideEye: !<Vec3> {x: 0.000000, y: 0.000000, z: 0.000000}
+      overrideYaw: !<float> 0.000000
+      overridePitch: !<float> 0.000000
+  ScriptTypes:
+    "":
+      {}
 - !<SceneObject/8b877074-7eee-4be1-b669-714f8d5a1da3>
   PrefabRemaps:
     []
@@ -1846,6 +1918,22 @@
     - !<own> fe93d992-1114-4f1f-8bef-0a0bbd75747d
   Components:
     []
+- !<ScriptComponent/bc507864-eb21-4bcb-8872-a94b078a5ceb>
+  PrefabRemaps:
+    []
+  Name: AgentInspectScript
+  Enabled: true
+  ScriptAsset: !<reference> 0b25079c-f5bf-4c6d-96c4-f43b89dfa213
+  ScriptInputsDefault:
+    {}
+  ScriptTypesDefault:
+    {}
+  ScriptInputs:
+    "":
+      {}
+  ScriptTypes:
+    "":
+      {}
 - !<SceneObject/bf2095b6-c6f8-48c8-b840-e0a6cec0dc99>
   PrefabRemaps:
     []
@@ -2054,6 +2142,21 @@
     - !<own> bbcbfc17-8d65-4333-bce1-6f7239f690b8
   Components:
     []
+- !<SceneObject/d70985b4-cb9e-40e2-88cc-1b577b4c404c>
+  PrefabRemaps:
+    []
+  Name: AiPreviewAgent Handler
+  Enabled: true
+  Layers: 1
+  LocalTransform: !<TransformEntity>
+    Position: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Rotation: {x: 0.000000, y: 0.000000, z: 0.000000}
+    Scale: {x: 1.000000, y: 1.000000, z: 1.000000}
+    HasSegmentScaleCompensation: false
+  Children:
+    []
+  Components:
+    - !<own> bc507864-eb21-4bcb-8872-a94b078a5ceb
 - !<SceneObject/d9071294-12e8-425f-98f1-bf308a02639e>
   PrefabRemaps:
     []
@@ -2126,7 +2229,7 @@
     {}
   ScriptInputs:
     "":
-      run: 0-probe
+      run: "4-reveal,5-replay,6-watch-marks,7-summary"
   ScriptTypes:
     "":
       {}

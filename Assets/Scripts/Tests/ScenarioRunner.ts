@@ -27,16 +27,32 @@ export class ScenarioRunner extends BaseScriptComponent {
     const ids = mine === "all" ? known : mine.split(",").map((s) => s.trim());
     let passed = 0;
     for (const id of ids) {
+      const t0 = getTime();
+      const took = () => " (" + (getTime() - t0).toFixed(1) + " s)";
       try {
         await manager.startScenario(id);
         passed++;
-        print("[Runner] PASS " + id);
+        print("[Runner] PASS " + id + took());
       } catch (e) {
-        print("[Runner] FAIL " + id + ": " + e);
+        print("[Runner] FAIL " + id + took() + ": " + e);
       }
       await sleep(400);
     }
     print("[Runner] DONE " + passed + " of " + ids.length);
+    if (ids.every((id) => id.startsWith("shot-"))) {
+      // Captures: hide LEAF's own result line so the picture shows only the Lens.
+      await sleep(300);
+      this.hideLeafText();
+    }
+  }
+
+  private hideLeafText(): void {
+    const visit = (o: SceneObject): void => {
+      const t = o.getComponent("Component.Text") as Text;
+      if (t && /PASSED|FAILED|\[\s*\d+\.\d+s\]/.test(t.text)) o.enabled = false;
+      for (let i = 0; i < o.getChildrenCount(); i++) visit(o.getChild(i));
+    };
+    for (let i = 0; i < global.scene.getRootObjectsCount(); i++) visit(global.scene.getRootObject(i));
   }
 
   private cameraX(): number {

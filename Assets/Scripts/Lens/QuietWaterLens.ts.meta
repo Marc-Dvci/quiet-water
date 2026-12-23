@@ -1,0 +1,85 @@
+- !<AssetImportMetadata/2ce419d3-a44b-4e24-9d21-98b6db4ca23d>
+  ImportedAssetIds:
+    TypeScriptAsset: !<reference> a8ff748c-808a-4342-8f72-ff415f684734
+  ImporterName: TypeScriptAssetImporter
+  PrimaryAsset: !<reference> a8ff748c-808a-4342-8f72-ff415f684734
+  PackageType: NotAPackage
+  LegacyPackagePolicy: ~
+  ExtraData:
+    {}
+  AssetDataMap:
+    TypeScriptAsset: !<own> 8567cbc3-f627-47c5-bc5c-985da9a4d4a1
+  DependentFiles:
+    []
+  ImporterSettings: !<AssetImporterSettings>
+    {}
+  CompressionSettings: !<own> 00000000-0000-0000-0000-000000000000
+- !<TypeScriptAssetData/8567cbc3-f627-47c5-bc5c-985da9a4d4a1>
+  SvgIcon: ""
+  SetupScript:
+    code: ""
+  Description: ""
+  VersionMajor: 0
+  VersionMinor: 0
+  VersionPatch: 0
+  VersionPrerelease: ""
+  UpdateOrder: 0
+  RunInEditor: false
+  ComponentUid: 91e76002-0bdf-40ba-b8ac-1346217dd937
+  ExportUid: 00000000-0000-0000-0000-000000000000
+  PackagePolicy: CanBeUnpacked
+  ScriptInputsHidden:
+    blend: false
+    clockSpeed: false
+    opaque: false
+    overrideEye: false
+    overrideHead: false
+    overridePitch: false
+    overrideYaw: false
+    seed: false
+    splashBig: false
+    splashSmall: false
+    standInPool: false
+    useStandInPool: false
+    waterLoop: false
+  ScriptTypesHidden:
+    {}
+  ReadMe: !<reference> 00000000-0000-0000-0000-000000000000
+  DeclarationFile: !<reference> 00000000-0000-0000-0000-000000000000
+  Tags:
+    []
+  Attachments:
+    []
+  DefaultScriptInputs:
+    - useStandInPool: true
+      standInPool: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
+      opaque: !<reference.Material> 00000000-0000-0000-0000-000000000000
+      blend: !<reference.Material> 00000000-0000-0000-0000-000000000000
+      splashSmall: !<reference.AudioTrackAsset[]>
+        []
+      splashBig: !<reference.AudioTrackAsset[]>
+        []
+      waterLoop: !<reference.AudioTrackAsset> 00000000-0000-0000-0000-000000000000
+      seed: !<float> 0.000000
+      clockSpeed: !<float> 1.000000
+      overrideHead: false
+      overrideEye: !<Vec3> {x: 0.000000, y: 0.000000, z: 0.000000}
+      overrideYaw: !<float> 0.000000
+      overridePitch: !<float> 0.000000
+  ScriptTypes:
+    -
+      {}
+  InputLines:
+    - '// @input bool useStandInPool = true {"hint":"Draw the stand-in pool from the brief (waterY -183, snap to its corners, 4 swimmers on watch)"}'
+    - '// @input SceneObject standInPool {"hint":"Scene object that holds the stand-in pool"}'
+    - // @input Asset.Material opaque
+    - // @input Asset.Material blend
+    - "// @input Asset.AudioTrackAsset[] splashSmall"
+    - "// @input Asset.AudioTrackAsset[] splashBig"
+    - // @input Asset.AudioTrackAsset waterLoop
+    - '// @input float seed {"hint":"Fixed random seed; 0 uses Math.random"}'
+    - '// @input float clockSpeed = 1 {"hint":"1 normally; above 1 the session runs faster in steps of at most 1/30 s; 0 freezes everything"}'
+    - '// @input bool overrideHead {"hint":"Use the head pose below instead of the camera (scenarios)"}'
+    - '// @input vec3 overrideEye = {0,0,0} {"hint":"Eye position, cm"}'
+    - '// @input float overrideYaw {"hint":"Yaw, degrees (0 faces -z, positive turns left)"}'
+    - '// @input float overridePitch {"hint":"Pitch, degrees (negative looks down)"}'

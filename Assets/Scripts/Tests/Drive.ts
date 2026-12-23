@@ -5,7 +5,10 @@ import { DefaultLeafInteractor } from "Leaf.lspkg/Interactors/interactor/Default
 import { expect } from "Leaf.lspkg/Utils/common/Expect";
 import { findSceneObjectByName, nextFrame, waitUntil } from "Leaf.lspkg/Utils/common/Utils";
 import { Pose } from "../Core/Swimmers";
-import { Layer, QuietWaterLens } from "../Lens/QuietWaterLens";
+import { Pool } from "../Core/Pool";
+import { BUTTON_H, BUTTON_W } from "../Lens/ButtonColumn";
+import { Layer, MARK_INSET, QuietWaterLens } from "../Lens/QuietWaterLens";
+import { Placement } from "../Lens/Words3D";
 
 export const CORNERS = [new vec3(-400, -183, -200), new vec3(400, -183, -200), new vec3(400, -183, -600), new vec3(-400, -183, -600)];
 export const POOL_MIDDLE = new vec3(0, -183, -400);
@@ -31,6 +34,12 @@ export function lookAt(l: QuietWaterLens, p: vec3): void {
   const d = p.sub(l.overrideEye);
   l.overrideYaw = (Math.atan2(-d.x, -d.z) * 180) / Math.PI;
   l.overridePitch = (Math.atan2(d.y, Math.hypot(d.x, d.z)) * 180) / Math.PI;
+}
+
+/** Face the way of a point with the head no lower than 20 degrees down, so the paving beyond the pool is in view too. */
+export function lookOver(l: QuietWaterLens, p: vec3): void {
+  lookAt(l, p);
+  l.overridePitch = Math.max(l.overridePitch, -20);
 }
 
 /** A fresh session, head override at the watcher's place facing the middle of the pool. */
@@ -108,11 +117,89 @@ export function expectInView(l: QuietWaterLens, p: vec3, what: string): void {
   expect(l.inView(p, 0), what + " in view (at " + a.ax.toFixed(1) + ", " + a.ay.toFixed(1) + " deg)").toBe(true);
 }
 
-/** Words drawn, visible, and wholly inside the view. */
-export function expectWords(l: QuietWaterLens, title: string | null): void {
+/** Words drawn, visible, wholly inside the view, and clear of everything; above the far coping unless `anySide`. */
+export function expectWords(l: QuietWaterLens, title: string | null, anySide = false): void {
   expect(l.words.root.isEnabledInHierarchy, "words shown").toBe(true);
   if (title !== null) expect(l.words.title, "title drawn").toBe(title);
   expect(l.fits(l.wordsPlace), "words wholly in view").toBe(true);
+  expectClear(l, l.wordsPlace as Placement, "words", anySide);
+}
+
+/** Where a point is seen: x right and y up, as tangents, or null when it is not ahead. */
+function seen(l: QuietWaterLens, p: vec3): { x: number; y: number } | null {
+  const hp = l.headPose();
+  const d = p.sub(hp.eye);
+  const z = d.dot(hp.fwd);
+  return z > 5 ? { x: d.dot(hp.right) / z, y: d.dot(hp.up) / z } : null;
+}
+
+/** The outer edge of the stand-in pool's coping, every 20 cm. */
+function copingPoints(): vec3[] {
+  const out: vec3[] = [];
+  for (let x = -430; x <= 430; x += 20) for (const z of [-630, -170]) out.push(new vec3(x, -171, z));
+  for (let z = -630; z <= -170; z += 20) for (const x of [-430, 430]) out.push(new vec3(x, -171, z));
+  return out;
+}
+
+/** The block stands above the far coping, so never on the water, and covers no swimmer, ring, spot or button. */
+export function expectClear(l: QuietWaterLens, pl: Placement, what: string, anySide = false): void {
+  const b = pl.box;
+  const inside = (p: vec3): boolean => {
+    const s = seen(l, p);
+    return !!s && s.x > b.x0 && s.x < b.x1 && s.y > b.y0 && s.y < b.y1;
+  };
+  if (!anySide) {
+    expect(pl.side, what + " beyond the pool").toBe("beyond");
+    for (const p of copingPoints()) {
+      const s = seen(l, p);
+      if (s && s.x > b.x0 && s.x < b.x1) expect(s.y < b.y0, what + " above the coping at " + p.x + ", " + p.z).toBe(true);
+    }
+  }
+  const right = l.headPose().right;
+  for (const p of poses(l))
+    for (const s of [-50, -25, 0, 25, 50])
+      for (const h of [0, 15, 30]) expect(inside(vec(p.pos).add(right.uniformScale(s)).add(new vec3(0, h, 0))), what + " clear of swimmer " + p.id).toBe(false);
+  for (const so of [l.ring, l.spot, l.reticle]) {
+    if (!so.isEnabledInHierarchy) continue;
+    expect(inside(so.getTransform().getWorldPosition()), what + " clear of the " + so.name).toBe(false);
+  }
+  for (const [id, it] of l.buttons.items) {
+    if (!it.so.isEnabledInHierarchy) continue;
+    const t = it.so.getTransform();
+    for (const i of [-1, 0, 1])
+      for (const j of [-1, 0, 1])
+        expect(inside(t.getWorldPosition().add(t.right.uniformScale((i * BUTTON_W) / 2)).add(t.up.uniformScale((j * BUTTON_H) / 2))), what + " clear of button " + id).toBe(false);
+  }
+}
+
+/** How far off the line of sight to `p` a block stands, sideways, degrees. */
+export function sideways(l: QuietWaterLens, pl: Placement, p: { x: number; z: number }): number {
+  const e = l.headPose().eye;
+  const a = Math.atan2(pl.centre.x - e.x, pl.centre.z - e.z) - Math.atan2(p.x - e.x, p.z - e.z);
+  return Math.abs((Math.atan2(Math.sin(a), Math.cos(a)) * 180) / Math.PI);
+}
+
+/** Marks are drawn cell by cell: three thin lines in each marked cell, none within 4.5 cm of its edges. */
+export function expectMarksPerCell(l: QuietWaterLens, pool: Pool, cells: number): void {
+  const g = l.marks.geo;
+  const lines = new Map<number, number>();
+  for (let i = 0; i + 5 < g.indices.length; i += 6) {
+    const pts = [0, 1, 2, 3, 4, 5].map((k) => g.position(g.indices[i + k]));
+    const uv = pts.map((p) => {
+      const d = { x: p.x - pool.origin.x, z: p.z - pool.origin.z };
+      return { u: (d.x * pool.u.x + d.z * pool.u.z) / pool.cellU, v: (d.x * pool.v.x + d.z * pool.v.z) / pool.cellV };
+    });
+    const ci = Math.floor(uv[0].u);
+    const cj = Math.floor(uv[0].v);
+    const cell = pool.cells.findIndex((c) => c.i === ci && c.j === cj);
+    expect(cell >= 0, "line inside a cell").toBe(true);
+    const mu = (MARK_INSET - 0.5) / pool.cellU;
+    const mv = (MARK_INSET - 0.5) / pool.cellV;
+    for (const q of uv) expect(q.u - ci > mu && q.u - ci < 1 - mu && q.v - cj > mv && q.v - cj < 1 - mv, "line inset inside cell " + cell).toBe(true);
+    lines.set(cell, (lines.get(cell) ?? 0) + 1);
+  }
+  expect(lines.size, "every marked cell drawn on its own").toBe(cells);
+  for (const [cell, n] of lines) expect(n, "lines in cell " + cell).toBe(3);
 }
 
 /** The shown buttons: labels in order, each visible and inside the view. */

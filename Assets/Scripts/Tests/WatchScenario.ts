@@ -3,7 +3,7 @@
 
 import { Scenario } from "Leaf.lspkg/Scenarios/scenario/Scenario";
 import { expect } from "Leaf.lspkg/Utils/common/Expect";
-import { bounds, expectInView, expectWords, frames, fresh, hatchCoverage, lookAt, outline, press, scanLeft, waitFor } from "./Drive";
+import { bounds, expectInView, expectMarksPerCell, expectWords, frames, fresh, hatchCoverage, lookAt, outline, press, scanLeft, waitFor } from "./Drive";
 
 @component
 export class WatchScenario extends Scenario {
@@ -32,7 +32,8 @@ export class WatchScenario extends Scenario {
     expect(b.max.x > 100, "marks on the water not faced").toBe(true);
     expect(b.min.y > -183.2 && b.max.y < -181.5, "marks lie on the water").toBe(true);
     const cov = hatchCoverage(l.marks, pool.cellU * pool.cellV, l.drawn.marks);
-    expect(cov < 0.3, "a hatch, never a solid fill (" + (cov * 100).toFixed(0) + "% covered)").toBe(true);
+    expect(cov < 0.1, "thin lines, never a solid fill (" + (cov * 100).toFixed(0) + "% covered)").toBe(true);
+    expectMarksPerCell(l, pool, l.drawn.marks);
 
     await scanLeft(l, 3, () => l.drawn.rim > 0);
     expect(l.drawn.rim > 0, "edge light").toBe(true);

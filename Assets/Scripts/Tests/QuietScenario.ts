@@ -3,7 +3,12 @@
 
 import { Scenario } from "Leaf.lspkg/Scenarios/scenario/Scenario";
 import { expect } from "Leaf.lspkg/Utils/common/Expect";
-import { frames, fresh, lookAt, offAxis, outline, pose, poses, press, vec, waitFor } from "./Drive";
+import { ORDER_UNDER } from "../Lens/Figures";
+import { expectWords, frames, fresh, lookAt, offAxis, outline, pose, poses, press, vec, waitFor } from "./Drive";
+
+/** The floor of the stand-in pool. */
+const FLOOR_Y = -311;
+const WATER_Y = -183;
 
 function child(so: SceneObject, name: string): SceneObject {
   for (let i = 0; i < so.getChildrenCount(); i++) if (so.getChild(i).name === name) return so.getChild(i);
@@ -19,6 +24,7 @@ export class QuietScenario extends Scenario {
     await frames(2);
     await press(l, "Practise spotting");
     expect(l.view!.screen).toBe("drill");
+    expectWords(l, "Practice, round 1 of 3");
     l.clockSpeed = 8;
     const drill = () => l.session!.drill!;
     await waitFor(() => drill().troubled !== null, 5, "a swimmer goes quiet");
@@ -47,13 +53,41 @@ export class QuietScenario extends Scenario {
     expect(fig.isEnabledInHierarchy, "quiet swimmer drawn").toBe(true);
     const torsoUp = child(fig, "Torso").getTransform().up;
     expect(torsoUp.y > 0.9, "torso drawn upright").toBe(true);
-    expect(child(fig, "Head").getTransform().getWorldPosition().y, "head low at the water").toBeWithinRange(-200, -178);
-    for (const o of others) {
-      const t = child(l.figures[o.id].root, "Torso").getTransform().up;
-      expect(l.figures[o.id].root.isEnabledInHierarchy, "swimmer " + o.id + " drawn").toBe(true);
-      expect(o.mode).toBe("play");
-      void t;
+    const head = child(fig, "Head").getTransform();
+    expect(head.getWorldPosition().y - WATER_Y, "head low at the water").toBeWithinRange(-8, 8);
+    expect(l.figures[q].headTop.y - WATER_Y < 20, "only head and shoulders above the water").toBe(true);
+    // The face looks up, on the side of whoever watches.
+    const face = head.back;
+    const eye = l.headPose().eye;
+    const toEye = new vec3(eye.x - p1.pos.x, 0, eye.z - p1.pos.z).normalize();
+    expect(face.y > 0.6, "face points up (" + face.y.toFixed(2) + ")").toBe(true);
+    expect(new vec3(face.x, 0, face.z).normalize().dot(toEye) > 0.9, "face toward the watcher").toBe(true);
+    // Both arms out to the sides at the surface, never forward, seen as wide as they are.
+    const right = new vec3(-head.right.x, 0, -head.right.z).normalize();
+    const reach = ["Right", "Left"].map((s) => {
+      const t = child(fig, s + " forearm").getTransform();
+      const hand = t.getWorldPosition().sub(t.up.uniformScale(28)).sub(vec(p1.pos));
+      expect(Math.abs(hand.y) < 14, s + " hand at the surface (" + hand.y.toFixed(0) + " cm)").toBe(true);
+      const out = hand.dot(right);
+      expect(Math.abs(out) > 55, s + " hand out to the side (" + out.toFixed(0) + " cm)").toBe(true);
+      expect(Math.abs(hand.dot(right.cross(vec3.up()))) < 20, s + " hand not forward").toBe(true);
+      return out;
+    });
+    expect(reach[0] * reach[1] < 0, "one arm to each side").toBe(true);
+    // Every body stays off the floor, and what is under the water is drawn before it, faint.
+    let lowest = 1e9;
+    for (const p of poses(l)) {
+      const root = l.figures[p.id].root;
+      expect(root.isEnabledInHierarchy, "swimmer " + p.id + " drawn").toBe(true);
+      if (p.id !== q) expect(p.mode).toBe("play");
+      for (let i = 0; i < root.getChildrenCount(); i++) {
+        const r = root.getChild(i).getComponent("Component.RenderMeshVisual") as RenderMeshVisual;
+        const low = r.worldAabbMin().y;
+        lowest = Math.min(lowest, low);
+        expect(low > FLOOR_Y + 10, root.getChild(i).name + " of swimmer " + p.id + " above the pool floor (" + low.toFixed(0) + ")").toBe(true);
+        if (/leg/.test(root.getChild(i).name)) expect(r.renderOrder, "legs drawn under the water").toBe(ORDER_UNDER);
+      }
     }
-    print("[Test] 2-goes-quiet: swimmer " + q + " at " + drill().quietStart.toFixed(1) + " s, " + after.length + " splashes from the others");
+    print("[Test] 2-goes-quiet: swimmer " + q + " at " + drill().quietStart.toFixed(1) + " s, " + after.length + " splashes from the others; lowest part " + (lowest - FLOOR_Y).toFixed(0) + " cm above the floor");
   }
 }

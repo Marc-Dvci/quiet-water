@@ -2,7 +2,7 @@
 
 import { Scenario } from "Leaf.lspkg/Scenarios/scenario/Scenario";
 import { expect } from "Leaf.lspkg/Utils/common/Expect";
-import { POOL_MIDDLE, expectButtons, expectWords, frames, fresh, lookAt, outline, press, waitFor } from "./Drive";
+import { POOL_MIDDLE, expectButtons, expectMarksPerCell, expectWords, frames, fresh, lookAt, outline, press, waitFor } from "./Drive";
 
 @component
 export class SummaryScenario extends Scenario {
@@ -27,8 +27,9 @@ export class SummaryScenario extends Scenario {
     expectWords(l, w.title);
     const n = s.gaps.filter((g) => g >= 10).length;
     expect(n > 0 && n < s.gaps.length, "some cells over 10 s, not all").toBe(true);
-    expect(l.drawn.marks, "map of gaps: one hatch per cell over 10 s").toBe(n);
+    expect(l.drawn.marks, "map of gaps: one mark per cell over 10 s").toBe(n);
     expect(l.marks.visible).toBe(true);
+    expectMarksPerCell(l, l.view!.pool!, n);
     expectButtons(l, ["Start watch", "Practise spotting"]);
     print("[Test] 7-summary: " + w.title + " / " + w.detail + " / " + n + " cells mapped");
   }

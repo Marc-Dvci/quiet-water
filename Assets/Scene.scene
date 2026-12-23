@@ -2226,12 +2226,12 @@
   Enabled: true
   ScriptAsset: !<reference> 2363d9d6-c25b-4916-94d5-83802bb0deed
   ScriptInputsDefault:
-    {}
+    run: true
   ScriptTypesDefault:
     {}
   ScriptInputs:
     "":
-      run: "shot-watch,shot-summary,shot-menu,shot-quiet"
+      run: ""
   ScriptTypes:
     "":
       {}

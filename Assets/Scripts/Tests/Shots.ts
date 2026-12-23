@@ -2,7 +2,7 @@
 // camera at. Not a test.
 
 import { CORNERS, POOL_MIDDLE, follow, frames, fresh, lookAt, outline, pinchNothing, pinchSwimmer, pose, press, scanLeft, vec, waitFor } from "./Drive";
-import { facing, v3 } from "../Core/Vec3";
+import { V3, facing, v3 } from "../Core/Vec3";
 
 export async function shot(name: string): Promise<void> {
   const l = await fresh(90 + name.length, 1);
@@ -34,6 +34,29 @@ export async function shot(name: string): Promise<void> {
     const t = drill().elapsed;
     await waitFor(() => drill().elapsed - t >= 3, 3, "settle");
     look = vec(pose(l, q).pos);
+    if (name === "quiet") {
+      // From 5 m, once a swimmer splashes close enough beside them to share the picture.
+      const s = pose(l, q).pos;
+      l.overrideEye = new vec3(0, 0, Math.max(-150, s.z + Math.sqrt(Math.max(0, 500 * 500 - 183 * 183 - s.x * s.x))));
+      lookAt(l, look);
+      const e = l.overrideEye;
+      const yaw = (p: V3): number => (Math.atan2(p.x - e.x, e.z - p.z) * 180) / Math.PI;
+      const beside = (): V3 | null => {
+        for (const p of l.view!.drill!.swimmers) {
+          const a = Math.abs(yaw(p.pos) - yaw(s));
+          if (p.mode === "play" && p.arms === "splash" && p.upright > 0.8 && a > 11 && a < 19) return p.pos;
+        }
+        return null;
+      };
+      l.clockSpeed = 3;
+      const until = drill().elapsed + 13;
+      await waitFor(() => (drill().elapsed > t + 5 && !!beside()) || drill().elapsed > until, 8, "company");
+      l.clockSpeed = 0;
+      await frames(2);
+      const b = beside();
+      if (b) look = new vec3((s.x + b.x) / 2, -183, (s.z + b.z) / 2);
+      print("[Dbg] quiet from " + vec(s).distance(l.overrideEye).toFixed(0) + " cm, beside a swimmer at play: " + !!b);
+    }
     if (name === "found") {
       lookAt(l, look);
       l.clockSpeed = 1;

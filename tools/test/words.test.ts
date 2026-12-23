@@ -34,7 +34,8 @@ describe("words", () => {
     expect(W.secs(6.44)).toBe("6.4 s");
     expect(W.secs(9.96)).toBe("10 s");
     expect(W.secs(34.4)).toBe("34 s");
-    expect(W.minSecs(40.9)).toBe("40 s");
+    expect(W.minSecs(40.9)).toBe("41 s");
+    expect(W.minSecs(26.6)).toBe(W.secs(26.6));
     expect(W.minSecs(380)).toBe("6 min 20 s");
     expect(W.minSecs(119.99999999)).toBe("2 min");
     expect(W.words("a")).toEqual({ title: "a", detail: "", hint: "" });

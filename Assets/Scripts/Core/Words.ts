@@ -18,9 +18,9 @@ export function secs(s: number): string {
   return tenths < 10 ? `${tenths.toFixed(1)} s` : `${Math.round(s)} s`;
 }
 
-/** "6 min 20 s", "2 min", or "40 s" under a minute. */
+/** "6 min 20 s", "2 min", or "40 s" under a minute. Rounded like `secs`, so a gap never reads longer than the watch. */
 export function minSecs(s: number): string {
-  const total = Math.floor(s + 1e-6);
+  const total = Math.round(s);
   const m = Math.floor(total / 60);
   const r = total % 60;
   if (m === 0) return `${r} s`;

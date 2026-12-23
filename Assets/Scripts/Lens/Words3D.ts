@@ -11,7 +11,7 @@ const EM48_CM = 48 / 43.886;
 export const TITLE_DEG = 1.9;
 export const DETAIL_DEG = 1.85;
 export const HINT_DEG = 1.25;
-export const NUMBER_DEG = 3.5;
+export const NUMBER_DEG = 3.3;
 export const LABEL_DEG = 1.45;
 const BOLD = 700;
 const MEDIUM = 500;
@@ -288,7 +288,7 @@ export class WordsBlock {
     para(c.title, TITLE_DEG, MEDIUM, PURE_WHITE, 0);
     if (c.stats.length > 0) {
       const n = c.stats.length;
-      const gap = tan(1.3);
+      const gap = tan(2.1);
       const full = 2 * LIMIT_X * 0.97;
       const col = (full - gap * (n - 1)) / n;
       const numEm = tan(NUMBER_DEG);

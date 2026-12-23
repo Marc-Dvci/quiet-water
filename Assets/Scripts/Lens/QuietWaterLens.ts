@@ -540,7 +540,7 @@ export class QuietWaterLens extends BaseScriptComponent {
         continue;
       }
       if (!f.root.enabled) f.root.enabled = true;
-      f.draw(p);
+      f.draw(p, fromVec(pose.eye), dt);
       if (tgt.so.enabled !== pickable) tgt.so.enabled = pickable;
       tgt.so.getTransform().setWorldPosition(toVec(add(p.pos, v3(0, 8, 0))));
     }

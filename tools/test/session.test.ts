@@ -122,6 +122,9 @@ describe("the watch", () => {
     expect(v.screen).toBe("summary");
     expect(v.words?.title).toBe("Watched for 28 s");
     expect(v.words?.detail).toMatch(/^Longest any water went unseen: 2\d s, .+\.$/);
+    const watched = Number(/(\d+) s$/.exec(v.words?.title ?? "")?.[1]);
+    const longest = Number(/unseen: (\d+) s/.exec(v.words?.detail ?? "")?.[1]);
+    expect(longest).toBeLessThanOrEqual(watched);
     expect(v.summary?.gaps).toHaveLength(162);
     expect(v.buttons.map((b) => b.id)).toEqual(["watch", "practise"]);
   });

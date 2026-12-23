@@ -25,11 +25,11 @@
   VersionPrerelease: ""
   UpdateOrder: 0
   RunInEditor: false
-  ComponentUid: 00000000-0000-0000-0000-000000000000
+  ComponentUid: 3b9b81eb-e1dc-4b24-b2ad-3576fa40697f
   ExportUid: 00000000-0000-0000-0000-000000000000
   PackagePolicy: CanBeUnpacked
   ScriptInputsHidden:
-    {}
+    run: false
   ScriptTypesHidden:
     {}
   ReadMe: !<reference> 00000000-0000-0000-0000-000000000000
@@ -39,10 +39,9 @@
   Attachments:
     []
   DefaultScriptInputs:
-    -
-      {}
+    - run: ""
   ScriptTypes:
     -
       {}
   InputLines:
-    []
+    - "// @input string run {\"hint\":\"Scenario ids separated by commas, or 'all'. A second group after | runs in the second preview.\"}"

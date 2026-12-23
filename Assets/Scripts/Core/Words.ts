@@ -65,6 +65,7 @@ export const DRILL = {
   lessonDetail: "Upright, head back, mouth at the water. They can't wave or call out.",
   resultsFaster: "Faster every round",
   resultsTitle: (rounds: number) => `${rounds} rounds`,
+  roundLabel: (round: number) => `Round ${round}`,
   notFound: "not found",
 };
 

@@ -107,12 +107,11 @@ export class Coverage {
     return out;
   }
 
-  /** Marked water grouped into connected patches, largest first. */
-  regions(): Region[] {
-    const marked = new Set(this.marks().map((m) => m.cell));
+  /** Cells of `set` grouped into patches that touch side by side, largest first. */
+  private patches(set: Set<number>): number[][] {
     const done = new Set<number>();
-    const out: Region[] = [];
-    for (const start of marked) {
+    const out: number[][] = [];
+    for (const start of set) {
       if (done.has(start)) continue;
       const cells: number[] = [];
       const stack = [start];
@@ -128,24 +127,37 @@ export class Coverage {
           [0, -1],
         ]) {
           const n = this.byGrid.get(`${i + di},${j + dj}`);
-          if (n !== undefined && marked.has(n) && !done.has(n)) {
+          if (n !== undefined && set.has(n) && !done.has(n)) {
             done.add(n);
             stack.push(n);
           }
         }
       }
-      cells.sort((a, b) => a - b);
-      const sum = cells.reduce((s, k) => add(s, this.pool.cells[k].center), v3(0, 0, 0));
-      const age = Math.max(...cells.map((k) => this.age(k)));
-      out.push({
-        cells,
-        centre: scale(sum, 1 / cells.length),
-        age,
-        strength: markStrength(age),
-        areaM2: (cells.length * this.pool.cellU * this.pool.cellV) / 10000,
-      });
+      out.push(cells.sort((a, b) => a - b));
     }
-    return out.sort((a, b) => b.cells.length - a.cells.length || b.age - a.age);
+    return out.sort((a, b) => b.length - a.length || a[0] - b[0]);
+  }
+
+  private middle(cells: number[]): V3 {
+    const sum = cells.reduce((s, k) => add(s, this.pool.cells[k].center), v3(0, 0, 0));
+    return scale(sum, 1 / cells.length);
+  }
+
+  /** Marked water grouped into connected patches, largest first. */
+  regions(): Region[] {
+    const marked = new Set(this.marks().map((m) => m.cell));
+    return this.patches(marked)
+      .map((cells) => {
+        const age = Math.max(...cells.map((k) => this.age(k)));
+        return {
+          cells,
+          centre: this.middle(cells),
+          age,
+          strength: markStrength(age),
+          areaM2: (cells.length * this.pool.cellU * this.pool.cellV) / 10000,
+        };
+      })
+      .sort((a, b) => b.cells.length - a.cells.length || b.age - a.age);
   }
 
   /** For each marked patch, the stretch of the nearest pool edge to light beside it. */
@@ -185,15 +197,12 @@ export class Coverage {
   }
 
   /** The water that waited longest over the whole watch: the longest gap, and where it was. Cells within a
-   * second of the longest count together, so a patch nobody looked at is named by its middle. */
+   * second of the longest count together; when they form separate patches, the largest one is named. */
   worst(places?: Places): { seconds: number; centre: V3; place: string } {
     const gaps = this.gaps();
     const seconds = Math.max(...gaps);
-    const tied = this.pool.cells.filter((c) => gaps[c.index] >= seconds - 1);
-    const centre = scale(
-      tied.reduce((s, c) => add(s, c.center), v3(0, 0, 0)),
-      1 / tied.length,
-    );
+    const tied = new Set(this.pool.cells.filter((c) => gaps[c.index] >= seconds - 1).map((c) => c.index));
+    const centre = this.middle(this.patches(tied)[0]);
     return { seconds, centre, place: places ? places.name(centre) : "" };
   }
 

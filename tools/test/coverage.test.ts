@@ -159,6 +159,21 @@ describe("marks on unwatched water", () => {
   });
 });
 
+describe("the longest gap", () => {
+  it("names the largest unseen patch, not the middle of two", () => {
+    const pool = testPool();
+    const cov = new Coverage(pool, { coneDeg: 12 });
+    // Facing from 35 degrees right to 15 degrees left: both ends go unseen, and the left one is larger.
+    run(30, DT, (t) => cov.update(DT, EYE, facing(-10 + 25 * Math.sin(t * 2), t % 1 < 0.5 ? -20 : -45)));
+    const places = new Places(pool, EYE);
+    const worst = cov.worst(places);
+    expect(worst.seconds).toBeCloseTo(30, 0);
+    expect(worst.place).not.toBe("middle");
+    expect(worst.place).toMatch(/left/);
+    expect(worst.centre.x).toBeLessThan(-200);
+  });
+});
+
 describe("places", () => {
   it("names the parts of the pool from where the watcher stood", () => {
     const places = new Places(testPool(), EYE);

@@ -7,7 +7,7 @@ export const EYE = v3(0, 0, -50);
 
 export function testPool(): Pool {
   const r = outline(CORNERS);
-  if (!r.ok) throw new Error(r.problem);
+  if (!r.pool) throw new Error(String(r.problem));
   return r.pool;
 }
 

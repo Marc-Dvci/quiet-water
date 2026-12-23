@@ -37,7 +37,13 @@ export interface Pool {
 }
 
 export type OutlineProblem = "count" | "short-side" | "not-convex" | "small" | "large";
-export type OutlineResult = { ok: true; pool: Pool } | { ok: false; problem: OutlineProblem };
+export interface OutlineResult {
+  ok: boolean;
+  pool: Pool | null;
+  problem: OutlineProblem | null;
+}
+
+const refuse = (problem: OutlineProblem): OutlineResult => ({ ok: false, pool: null, problem });
 
 export const MIN_SIDE_CM = 150;
 export const MIN_AREA_M2 = 3;
@@ -59,7 +65,7 @@ function signedArea(p: V3[]): number {
 const turn = (a: V3, b: V3, c: V3): number => (b.x - a.x) * (c.z - b.z) - (b.z - a.z) * (c.x - b.x);
 
 export function outline(points: V3[], cellSize = CELL_CM): OutlineResult {
-  if (points.length !== 4) return { ok: false, problem: "count" };
+  if (points.length !== 4) return refuse("count");
   const y = points.reduce((s, p) => s + p.y, 0) / 4;
   const flatPts = points.map((p) => v3(p.x, y, p.z));
   const c0 = flatPts.reduce((s, p) => add(s, p), v3(0, 0, 0));
@@ -72,16 +78,16 @@ export function outline(points: V3[], cellSize = CELL_CM): OutlineResult {
     const b = corners[(k + 1) % 4];
     return { a, b, length: distance(a, b) };
   });
-  if (edges.some((e) => e.length < MIN_SIDE_CM)) return { ok: false, problem: "short-side" };
+  if (edges.some((e) => e.length < MIN_SIDE_CM)) return refuse("short-side");
 
   const turns = corners.map((b, k) => turn(corners[(k + 3) % 4], b, corners[(k + 1) % 4]));
   const positive = turns.every((t) => t > 1e-6);
   const negative = turns.every((t) => t < -1e-6);
-  if (!positive && !negative) return { ok: false, problem: "not-convex" };
+  if (!positive && !negative) return refuse("not-convex");
 
   const areaM2 = Math.abs(signedArea(corners)) / 10000;
-  if (areaM2 < MIN_AREA_M2) return { ok: false, problem: "small" };
-  if (areaM2 > MAX_AREA_M2) return { ok: false, problem: "large" };
+  if (areaM2 < MIN_AREA_M2) return refuse("small");
+  if (areaM2 > MAX_AREA_M2) return refuse("large");
 
   // Grid frame along the longest side.
   let longest = 0;
@@ -112,7 +118,7 @@ export function outline(points: V3[], cellSize = CELL_CM): OutlineResult {
       if (contains(pool, center)) pool.cells.push({ index: pool.cells.length, i, j, center });
     }
   }
-  return { ok: true, pool };
+  return { ok: true, pool, problem: null };
 }
 
 /** World point for grid coordinates (cm along u and v from the origin). */

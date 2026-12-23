@@ -16,7 +16,7 @@ export class Setup {
     this.points.push(p);
     if (this.points.length < 4) return;
     const r = outline(this.points);
-    if (r.ok) this.pool = r.pool;
+    if (r.pool) this.pool = r.pool;
     else {
       this.problem = r.problem;
       this.points.length = 0;

@@ -3,10 +3,13 @@ on:
   push:
     branches: [main]
   pull_request:
+  public:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   core:
+    if: github.event.repository.visibility == 'public' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     defaults:
